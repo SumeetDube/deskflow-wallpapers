@@ -39,7 +39,7 @@ const RUNNING = Symbol('wallspace-running-transition');
  *
  * `resolver` is the extension. It must provide:
  *   getUriForWorkspace(metaWorkspace) -> string | null (null = system wallpaper)
- *   getTransition() -> {effect, duration}
+ *   getTransition() -> {effect, duration, origin, vertical}
  */
 export class WorkspaceBackgrounds {
     constructor(resolver) {
@@ -139,7 +139,7 @@ export class WorkspaceBackgrounds {
 
     // ---- Choosing and applying backgrounds ----
 
-    // `transition` is {effect, duration}, or null to switch instantly.
+    // `transition` is from getTransition(), or null to switch instantly.
     _apply(manager, transition) {
         if (!isLive(manager))
             return;
@@ -358,7 +358,7 @@ export class WorkspaceBackgrounds {
         });
     }
 
-    _swap(manager, {effect, duration}) {
+    _swap(manager, transition) {
         manager[RUNNING]?.finish(); // jump an unfinished transition to its end
 
         const oldActor = manager.backgroundActor;
@@ -372,7 +372,7 @@ export class WorkspaceBackgrounds {
             return;
         }
 
-        const run = runTransition(effect, oldActor, newActor, manager._container, duration);
+        const run = runTransition(transition, oldActor, newActor, manager._container);
         if (run) {
             manager[RUNNING] = run;
             run.onDone = () => {

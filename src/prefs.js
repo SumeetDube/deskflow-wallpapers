@@ -6,7 +6,7 @@ import Gtk from 'gi://Gtk';
 
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
-import {EFFECTS, RANDOM} from './lib/effects.js';
+import {EFFECTS, ORIGIN_EFFECTS, ORIGINS, RANDOM} from './lib/effects.js';
 
 const IMAGE_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
 
@@ -38,7 +38,7 @@ const BANNER_CSS = `
  *
  * Pages (tabs at the top of the window):
  *   Wallpapers   -> banner, _buildRandomGroup, _buildWorkspacesGroup
- *   Transitions  -> _buildTransitionsGroup
+ *   Transitions  -> _buildTransitionsGroup, _buildRandomEffectsGroup
  *   Advanced     -> _buildAdvancedGroup
  */
 export default class WallspacePreferences extends ExtensionPreferences {
@@ -65,6 +65,7 @@ export default class WallspacePreferences extends ExtensionPreferences {
             icon_name: 'media-playlist-shuffle-symbolic',
         });
         transitions.add(this._buildTransitionsGroup(settings, window));
+        transitions.add(this._buildRandomEffectsGroup(settings, window));
         window.add(transitions);
 
         const advanced = new Adw.PreferencesPage({
@@ -219,7 +220,7 @@ export default class WallspacePreferences extends ExtensionPreferences {
 
         // Dropdown: every effect, then Random.
         const ids = [...Object.keys(EFFECTS), RANDOM];
-        const labels = [...Object.values(EFFECTS), 'Random (different each time)'];
+        const labels = [...Object.values(EFFECTS), 'Random'];
         const effectRow = new Adw.ComboRow({
             title: 'Effect',
             model: Gtk.StringList.new(labels),
@@ -240,6 +241,32 @@ export default class WallspacePreferences extends ExtensionPreferences {
             return false;
         });
         group.add(effectRow);
+
+        // Where the shape reveals start; only shown for effects that use it.
+        const originIds = Object.keys(ORIGINS);
+        const originRow = new Adw.ComboRow({
+            title: 'Reveal Starts From',
+            subtitle: 'For circle, square, diamond, wave and iris',
+            model: Gtk.StringList.new(Object.values(ORIGINS)),
+        });
+        const syncOrigin = () => {
+            originRow.selected = Math.max(0, originIds.indexOf(settings.get_string('reveal-origin')));
+            const effect = settings.get_string('transition-effect');
+            originRow.visible = effect === RANDOM || ORIGIN_EFFECTS.includes(effect);
+        };
+        syncOrigin();
+        originRow.connect('notify::selected', () => {
+            const id = originIds[originRow.selected];
+            if (id && id !== settings.get_string('reveal-origin'))
+                settings.set_string('reveal-origin', id);
+        });
+        const originHandlers = ['reveal-origin', 'transition-effect']
+            .map(key => settings.connect(`changed::${key}`, syncOrigin));
+        window.connect('close-request', () => {
+            originHandlers.forEach(id => settings.disconnect(id));
+            return false;
+        });
+        group.add(originRow);
 
         const durationRow = new Adw.SpinRow({
             title: 'Duration (ms)',
@@ -262,6 +289,61 @@ export default class WallspacePreferences extends ExtensionPreferences {
         settings.bind('random-enabled', previewRow, 'sensitive', Gio.SettingsBindFlags.GET);
         group.add(previewRow);
 
+        return group;
+    }
+
+    // Which effects "Random" picks from; only shown while Random is selected.
+    // Stored as a list in 'random-effects'; an empty list means all of them.
+    _buildRandomEffectsGroup(settings, window) {
+        const group = new Adw.PreferencesGroup({
+            title: 'Effects for Random',
+            description: 'Random picks a different one of these each time.',
+        });
+        const allButton = new Gtk.Button({
+            label: 'Select All',
+            valign: Gtk.Align.CENTER,
+            css_classes: ['flat'],
+        });
+        allButton.connect('clicked', () => settings.set_strv('random-effects', []));
+        group.set_header_suffix(allButton);
+
+        const ids = Object.keys(EFFECTS);
+        const ticked = () => {
+            const saved = settings.get_strv('random-effects').filter(id => id in EFFECTS);
+            return saved.length ? saved : ids;
+        };
+
+        let syncing = false;
+        const rows = ids.map(id => {
+            const row = new Adw.SwitchRow({title: EFFECTS[id]});
+            row.connect('notify::active', () => {
+                if (syncing)
+                    return;
+                const on = ids.filter((other, i) => rows[i].active);
+                if (on.length === 0) {
+                    row.active = true; // keep at least one
+                    return;
+                }
+                settings.set_strv('random-effects', on.length === ids.length ? [] : on);
+            });
+            group.add(row);
+            return row;
+        });
+
+        const sync = () => {
+            syncing = true;
+            const on = ticked();
+            rows.forEach((row, i) => (row.active = on.includes(ids[i])));
+            syncing = false;
+            group.visible = settings.get_string('transition-effect') === RANDOM;
+        };
+        sync();
+        const handlers = ['random-effects', 'transition-effect']
+            .map(key => settings.connect(`changed::${key}`, sync));
+        window.connect('close-request', () => {
+            handlers.forEach(id => settings.disconnect(id));
+            return false;
+        });
         return group;
     }
 

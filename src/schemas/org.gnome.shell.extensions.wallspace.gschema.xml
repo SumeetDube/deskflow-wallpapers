@@ -80,11 +80,36 @@
         <choice value="circle"/>
         <choice value="square"/>
         <choice value="diamond"/>
+        <choice value="angled"/>
+        <choice value="blinds"/>
+        <choice value="clock"/>
+        <choice value="dissolve"/>
+        <choice value="pixelate"/>
+        <choice value="wave"/>
+        <choice value="iris"/>
         <choice value="random"/>
       </choices>
       <default>"fade"</default>
       <summary>Transition Effect</summary>
-      <description>How a workspace's wallpaper animates when it changes: fade, dip (through black), zoom, slide, wipe, blur, circle/square/diamond (reveal from the top-left corner), or random.</description>
+      <description>How a workspace's wallpaper animates when it changes. One of the effects in lib/effects.js, or random.</description>
+    </key>
+
+    <key name="random-effects" type="as">
+      <default>[]</default>
+      <summary>Effects used by Random</summary>
+      <description>Effects that "random" picks from. Empty means all of them.</description>
+    </key>
+
+    <key name="reveal-origin" type="s">
+      <choices>
+        <choice value="top-left"/>
+        <choice value="center"/>
+        <choice value="cursor"/>
+        <choice value="random-corner"/>
+      </choices>
+      <default>"top-left"</default>
+      <summary>Where reveal effects start</summary>
+      <description>Point the circle, square, diamond and wave reveals grow from, and the iris closes into.</description>
     </key>
 
     <key name="transition-duration" type="i">

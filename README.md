@@ -31,13 +31,23 @@ GNOME 45 and older are not supported. They use a different extension format.
   | Cross-fade | The old wallpaper fades out over the new one |
   | Fade through black | The old wallpaper fades to black, then the new one fades in |
   | Zoom out | The old wallpaper shrinks away as it fades |
+  | Blur | The old wallpaper blurs out as it fades |
   | Slide | The new wallpaper pushes the old one out to the left |
   | Wipe | The new wallpaper is revealed from left to right |
-  | Blur | The old wallpaper blurs out as it fades |
-  | Circle reveal | The new wallpaper grows from the top-left corner as a soft-edged circle |
-  | Square reveal | The same as Circle reveal, but as a square |
-  | Diamond reveal | The same as Circle reveal, but as a diamond |
-  | Random | A different effect each time |
+  | Angled wipe | A soft-edged diagonal wipe |
+  | Blinds | Stripes open one after another, horizontal or vertical (picked each time) |
+  | Clock sweep | The new wallpaper sweeps in like a clock hand going round |
+  | Pixel dissolve | The new wallpaper appears in random blocks |
+  | Pixelate | The old wallpaper breaks into big pixels, then sharpens into the new one |
+  | Circle reveal* | The new wallpaper grows as a soft-edged circle |
+  | Square reveal* | The same, as a square |
+  | Diamond reveal* | The same, as a diamond |
+  | Wave reveal* | A growing circle with a rippling edge |
+  | Iris close* | The old wallpaper shrinks into a closing circle |
+  | Random | A different effect each time, from the effects you tick |
+
+  \* These start from the point set in **Reveal Starts From**: the top-left
+  corner, the centre of the screen, the mouse pointer, or a random corner.
 
   Duration: 200–5000 ms. The effects follow GNOME's *Reduce Animation* setting.
   Switching workspaces always uses GNOME's own slide.
@@ -77,8 +87,10 @@ app, or with `gnome-extensions prefs wallspace@sumeet`. The window has three tab
   - Random wallpapers: on/off, the folder, whether to include subfolders, the
     shuffle timer, shuffle on unlock, and Shuffle Now.
   - A wallpaper for each workspace.
-- **Transitions.** The effect, its duration, and a Preview button that shuffles
-  once so you can see the effect. Preview needs random wallpapers on.
+- **Transitions.** The effect, where the reveals start, the duration, and a
+  Preview button that shuffles once so you can see the effect. Preview needs
+  random wallpapers on. When the effect is Random, a list lets you tick which
+  effects it picks from.
 - **Advanced.** Show or hide the panel indicator.
 
 ### Which wallpaper a workspace shows
@@ -104,7 +116,9 @@ between the settings window and the extension.
 | `shuffle-on-unlock` | b | `false` | Shuffle at login and unlock |
 | `wallpapers-map` | s | `"{}"` | JSON `{workspaceIndex: uri}` of manual picks |
 | `default-wallpaper` | s | `""` | Fallback for workspaces with no pick |
-| `transition-effect` | s | `"fade"` | `fade`, `dip`, `zoom`, `slide`, `wipe`, `blur`, `circle`, `square`, `diamond`, `random` |
+| `transition-effect` | s | `"fade"` | `fade`, `dip`, `zoom`, `blur`, `slide`, `wipe`, `angled`, `blinds`, `clock`, `dissolve`, `pixelate`, `circle`, `square`, `diamond`, `wave`, `iris`, `random` |
+| `random-effects` | as | `[]` | Effects Random picks from; empty means all |
+| `reveal-origin` | s | `"top-left"` | `top-left`, `center`, `cursor`, `random-corner` |
 | `transition-duration` | i | `1000` | Milliseconds, 200–5000 |
 | `show-indicator` | b | `true` | Show the panel menu |
 | `workspace-count` | i | — | Internal: written by the extension for the settings window |
@@ -127,7 +141,7 @@ src/                         Everything that ships in the extension
 ├── prefs.js                 Settings window (Wallpapers, Transitions, Advanced tabs)
 ├── lib/
 │   ├── workspaceBackgrounds.js  Draws each workspace's wallpaper: desktop, Overview cards, switch animation
-│   ├── transitions.js       Transition effects, including the shader for the corner reveals
+│   ├── transitions.js       Transition effects, including the mask shader for the shape effects
 │   ├── effects.js           Effect names, shared with the settings window
 │   ├── randomWallpapers.js  Picks and remembers a random wallpaper for each workspace
 │   └── indicator.js         Top-panel menu
@@ -150,7 +164,8 @@ GSettings.
 
 To add a transition effect:
 
-1. Add a function to `SETUP` in `src/lib/transitions.js`.
+1. Add a function to `SETUP` in `src/lib/transitions.js`. Mask-based effects
+   are a new `mode` in the shader plus `reveal('name')`.
 2. Add its name to `src/lib/effects.js`.
 3. Add a `<choice>` for it in the schema.
 
