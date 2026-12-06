@@ -25,6 +25,7 @@ export default class WallspaceExtension extends Extension {
         this._shuffleTimerId = 0;
         this._indicator = null;
         this._lastEffect = null;
+        this._previewEffect = null;
 
         this._random = new RandomWallpapers(this._settings);
         // GNOME disables extensions on lock and re-enables them on unlock,
@@ -91,7 +92,7 @@ export default class WallspaceExtension extends Extension {
      * direction) are made here so every monitor and Overview card matches.
      */
     getTransition() {
-        let effect = this._settings.get_string('transition-effect');
+        let effect = this._previewEffect ?? this._settings.get_string('transition-effect');
         if (effect === RANDOM) {
             const ticked = this._settings.get_strv('random-effects').filter(e => e in EFFECTS);
             const pool = ticked.length ? ticked : Object.keys(EFFECTS);
@@ -119,6 +120,19 @@ export default class WallspaceExtension extends Extension {
             this._refreshAllBackgrounds();
     }
 
+    /** Shuffle once using a specific effect (the ▶ buttons in Settings). */
+    _preview() {
+        const effect = this._settings.get_string('preview-effect').split('@')[0];
+        if (!(effect in EFFECTS))
+            return;
+        this._previewEffect = effect;
+        try {
+            this.shuffle();
+        } finally {
+            this._previewEffect = null;
+        }
+    }
+
     // ---- Event handlers ----
 
     _connectSettings() {
@@ -137,6 +151,7 @@ export default class WallspaceExtension extends Extension {
             'changed::recursive-scan', onRandomSettingsChanged,
             'changed::change-interval', () => this._restartShuffleTimer(),
             'changed::shuffle-trigger', () => this.shuffle(), // "Shuffle Now" in prefs
+            'changed::preview-effect', () => this._preview(),
             this);
     }
 

@@ -21,6 +21,26 @@ export const EFFECTS = {
     iris: 'Iris close',
 };
 
+// One-line descriptions shown in the settings window.
+export const DESCRIPTIONS = {
+    fade: 'The old wallpaper fades out over the new one',
+    dip: 'Fades to black, then the new wallpaper fades in',
+    zoom: 'The old wallpaper shrinks away as it fades',
+    blur: 'The old wallpaper blurs out as it fades',
+    slide: 'The new wallpaper pushes the old one out to the left',
+    wipe: 'The new wallpaper is revealed from left to right',
+    angled: 'A soft-edged diagonal wipe',
+    blinds: 'Stripes open one after another',
+    clock: 'Sweeps in like a clock hand going round',
+    dissolve: 'The new wallpaper appears in random blocks',
+    pixelate: 'Breaks into big pixels, then sharpens into the new one',
+    circle: 'Grows as a soft-edged circle',
+    square: 'Grows as a soft-edged square',
+    diamond: 'Grows as a soft-edged diamond',
+    wave: 'Grows as a circle with a rippling edge',
+    iris: 'The old wallpaper shrinks into a closing circle',
+};
+
 // Extra setting value: pick a different effect each time.
 export const RANDOM = 'random';
 

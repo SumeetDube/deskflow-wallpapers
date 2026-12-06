@@ -87,10 +87,13 @@ app, or with `gnome-extensions prefs wallspace@sumeet`. The window has three tab
   - Random wallpapers: on/off, the folder, whether to include subfolders, the
     shuffle timer, shuffle on unlock, and Shuffle Now.
   - A wallpaper for each workspace.
-- **Transitions.** The effect, where the reveals start, the duration, and a
-  Preview button that shuffles once so you can see the effect. Preview needs
-  random wallpapers on. When the effect is Random, a list lets you tick which
-  effects it picks from.
+- **Transitions.** Choose the mode: **One Effect** (always the same) or
+  **Random Mix** (a different one each time). Below that are where the reveals
+  start, the duration, and one list of all effects. In One Effect mode you pick
+  one with a radio button. In Random Mix mode you tick the effects to mix
+  (Select All or Select None). Each row has a ▶ button that shuffles once with
+  that effect so you can see it on your desktop. Preview needs random
+  wallpapers on.
 - **Advanced.** Show or hide the panel indicator.
 
 ### Which wallpaper a workspace shows
@@ -118,6 +121,7 @@ between the settings window and the extension.
 | `default-wallpaper` | s | `""` | Fallback for workspaces with no pick |
 | `transition-effect` | s | `"fade"` | `fade`, `dip`, `zoom`, `blur`, `slide`, `wipe`, `angled`, `blinds`, `clock`, `dissolve`, `pixelate`, `circle`, `square`, `diamond`, `wave`, `iris`, `random` |
 | `random-effects` | as | `[]` | Effects Random picks from; empty means all |
+| `preview-effect` | s | — | Internal: set by the ▶ buttons to shuffle once with one effect |
 | `reveal-origin` | s | `"top-left"` | `top-left`, `center`, `cursor`, `random-corner` |
 | `transition-duration` | i | `1000` | Milliseconds, 200–5000 |
 | `show-indicator` | b | `true` | Show the panel menu |
