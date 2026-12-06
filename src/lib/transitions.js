@@ -37,7 +37,7 @@ float r = progress * (far + feather);
 cogl_color_out *= 1.0 - smoothstep(r - feather, r, d);
 `;
 
-// GNOME 48+ uses Clutter.ShaderEffect with a snippet; older versions have
+// Newer GNOME versions use Clutter.ShaderEffect with a snippet; older ones have
 // Shell.GLSLEffect. Created on first use, once per session.
 let ShapeMask = null;
 function getShapeMaskClass() {

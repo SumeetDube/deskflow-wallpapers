@@ -1,45 +1,167 @@
 # Wallspace
 
-GNOME Shell extension (GNOME 46–51) that gives every workspace its own wallpaper.
-Works with dynamic workspaces: in random mode, each new workspace gets a fresh
-image from your wallpaper directory.
+A GNOME Shell extension that gives every workspace its own wallpaper.
 
-## Layout
+Pick a wallpaper for each workspace, or point Wallspace at a folder and let it
+give every workspace a random image. It works with dynamic workspaces: when a new
+workspace appears, it gets a fresh image from the folder.
+
+## Supported versions
+
+| GNOME Shell | Status |
+|---|---|
+| 51 | Tested (Wayland) |
+| 46, 47, 48, 49, 50 | Supported (`shell-version` in `metadata.json`) |
+
+GNOME 45 and older are not supported. They use a different extension format.
+
+## Features
+
+- **A wallpaper per workspace.** It shows on the desktop, on the Overview
+  workspace cards, and during the workspace-switch slide. Each workspace slides in
+  with its own image.
+- **Random wallpapers from a folder.** You can include subfolders. New workspaces get
+  an image that isn't already in use. When workspaces are removed or reordered,
+  the rest keep their images.
+- **Shuffle** when you want, on a timer, or on every login and unlock.
+- **Transition effects** when a wallpaper changes:
+
+  | Effect | Description |
+  |---|---|
+  | Cross-fade | The old wallpaper fades out over the new one |
+  | Fade through black | The old wallpaper fades to black, then the new one fades in |
+  | Zoom out | The old wallpaper shrinks away as it fades |
+  | Slide | The new wallpaper pushes the old one out to the left |
+  | Wipe | The new wallpaper is revealed from left to right |
+  | Blur | The old wallpaper blurs out as it fades |
+  | Circle reveal | The new wallpaper grows from the top-left corner as a soft-edged circle |
+  | Square reveal | The same as Circle reveal, but as a square |
+  | Diamond reveal | The same as Circle reveal, but as a diamond |
+  | Random | A different effect each time |
+
+  Duration: 200–5000 ms. The effects follow GNOME's *Reduce Animation* setting.
+  Switching workspaces always uses GNOME's own slide.
+- **Panel menu** to shuffle now or open the settings. You can hide it.
+- **Leaves your system wallpaper alone.** `org.gnome.desktop.background` is never
+  written. Disable the extension and your normal wallpaper is back.
+
+## Install
+
+You need `gnome-extensions` (part of GNOME Shell) and `python3`.
+
+```sh
+git clone <this repo> wallspace
+cd wallspace
+./scripts/install.sh
+```
+
+On **Wayland**, log out and back in. GNOME Shell only loads new extension code at
+login. Then enable the extension if it isn't enabled already:
+
+```sh
+gnome-extensions enable wallspace@sumeet
+```
+
+To uninstall:
+
+```sh
+gnome-extensions uninstall wallspace@sumeet
+```
+
+## Usage
+
+Open the settings from the panel menu ("Wallpaper Settings…"), the Extensions
+app, or with `gnome-extensions prefs wallspace@sumeet`. The window has three tabs:
+
+- **Wallpapers.** A banner shows the current wallpaper. Below it:
+  - Random wallpapers: on/off, the folder, whether to include subfolders, the
+    shuffle timer, shuffle on unlock, and Shuffle Now.
+  - A wallpaper for each workspace.
+- **Transitions.** The effect, its duration, and a Preview button that shuffles
+  once so you can see the effect. Preview needs random wallpapers on.
+- **Advanced.** Show or hide the panel indicator.
+
+### Which wallpaper a workspace shows
+
+The first match wins (see `getUri()` in `src/extension.js`):
+
+1. The random wallpaper, if random mode is on
+2. The wallpaper picked for that workspace in the settings
+3. The `default-wallpaper` setting
+4. The normal system wallpaper
+
+## Settings keys
+
+Schema `org.gnome.shell.extensions.wallspace`. These keys are the only link
+between the settings window and the extension.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `random-enabled` | b | `false` | Use random wallpapers from a folder |
+| `wallpaper-directory` | s | `""` | Folder URI for random wallpapers |
+| `recursive-scan` | b | `false` | Include subfolders (up to 5 levels deep) |
+| `change-interval` | i | `0` | Shuffle every N minutes; 0 means never |
+| `shuffle-on-unlock` | b | `false` | Shuffle at login and unlock |
+| `wallpapers-map` | s | `"{}"` | JSON `{workspaceIndex: uri}` of manual picks |
+| `default-wallpaper` | s | `""` | Fallback for workspaces with no pick |
+| `transition-effect` | s | `"fade"` | `fade`, `dip`, `zoom`, `slide`, `wipe`, `blur`, `circle`, `square`, `diamond`, `random` |
+| `transition-duration` | i | `1000` | Milliseconds, 200–5000 |
+| `show-indicator` | b | `true` | Show the panel menu |
+| `workspace-count` | i | — | Internal: written by the extension for the settings window |
+| `random-map` | s | — | Internal: the current random pick for each workspace |
+| `shuffle-trigger` | i | — | Internal: changed by "Shuffle Now" |
+
+Example:
+
+```sh
+gsettings --schemadir ~/.local/share/gnome-shell/extensions/wallspace@sumeet/schemas \
+  set org.gnome.shell.extensions.wallspace transition-effect circle
+```
+
+## Project layout
 
 ```
 src/                         Everything that ships in the extension
 ├── metadata.json            Name, UUID, supported GNOME versions
-├── extension.js             Entry point: lifecycle, events, applying wallpapers
-├── prefs.js                 Settings window: Wallpapers (banner + choices), Transitions, Advanced
+├── extension.js             Entry point: lifecycle, events, which wallpaper goes where
+├── prefs.js                 Settings window (Wallpapers, Transitions, Advanced tabs)
 ├── lib/
-│   ├── randomWallpapers.js  Picks and remembers a random wallpaper per workspace
 │   ├── workspaceBackgrounds.js  Draws each workspace's wallpaper: desktop, Overview cards, switch animation
-│   ├── transitions.js       Transition effects (fade, slide, wipe, blur...) for wallpaper changes
-│   ├── effects.js           List of effect names, shared with the settings window
+│   ├── transitions.js       Transition effects, including the shader for the corner reveals
+│   ├── effects.js           Effect names, shared with the settings window
+│   ├── randomWallpapers.js  Picks and remembers a random wallpaper for each workspace
 │   └── indicator.js         Top-panel menu
-└── schemas/                 GSettings keys (the only link between prefs.js and extension.js)
+└── schemas/                 GSettings keys
 scripts/
-├── pack.sh                  Build dist/<uuid>.shell-extension.zip
+├── pack.sh                  Build dist/wallspace@sumeet.shell-extension.zip
 └── install.sh               Build, install and enable for the current user
 ```
 
-## Which wallpaper a workspace shows
+### How it works
 
-`getUri()` in `src/extension.js`, first match wins:
+`workspaceBackgrounds.js` hooks GNOME's own `BackgroundManager`. Each background
+it draws (on the desktop, in the Overview and in the switch animation) belongs to
+a workspace and shows that workspace's wallpaper. It uses GNOME's own
+`Background` objects, so images are decoded once, cached, and preloaded one at a
+time. All the hooks are removed in `disable()`.
 
-1. Random wallpaper, if random mode is on
-2. The wallpaper picked for that workspace in Settings
-3. `default-wallpaper` setting
-4. The normal system wallpaper
+`extension.js` and `prefs.js` run in separate processes and talk only through
+GSettings.
+
+To add a transition effect:
+
+1. Add a function to `SETUP` in `src/lib/transitions.js`.
+2. Add its name to `src/lib/effects.js`.
+3. Add a `<choice>` for it in the schema.
 
 ## Development
 
 ```sh
-./scripts/install.sh   # build + install
+./scripts/pack.sh      # build the zip into dist/
+./scripts/install.sh   # build, install, enable
+journalctl -f -o cat /usr/bin/gnome-shell   # watch the shell log
 ```
 
-On Wayland, log out and back in to load changes. To watch the log:
-
-```sh
-journalctl -f -o cat /usr/bin/gnome-shell
-```
+On Wayland, log out and back in after each install to load the new code. The
+settings window runs in its own process and picks up changes the next time you
+open it.

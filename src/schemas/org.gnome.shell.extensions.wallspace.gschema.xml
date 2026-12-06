@@ -58,9 +58,9 @@
     </key>
 
     <key name="random-map" type="s">
-      <default>"{}"</default>
+      <default>"[]"</default>
       <summary>Random Wallpapers Map</summary>
-      <description>Internal: JSON map of the currently assigned random wallpaper per workspace index.</description>
+      <description>Internal: JSON array of the random wallpaper assigned to each workspace, in workspace order.</description>
     </key>
 
     <key name="shuffle-trigger" type="i">
