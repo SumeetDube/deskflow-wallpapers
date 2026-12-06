@@ -10,10 +10,12 @@ image from your wallpaper directory.
 src/                         Everything that ships in the extension
 ├── metadata.json            Name, UUID, supported GNOME versions
 ├── extension.js             Entry point: lifecycle, events, applying wallpapers
-├── prefs.js                 Settings window
+├── prefs.js                 Settings window: Wallpapers (banner + choices), Transitions, Advanced
 ├── lib/
 │   ├── randomWallpapers.js  Picks and remembers a random wallpaper per workspace
 │   ├── workspaceBackgrounds.js  Draws each workspace's wallpaper: desktop, Overview cards, switch animation
+│   ├── transitions.js       Transition effects (fade, slide, wipe, blur...) for wallpaper changes
+│   ├── effects.js           List of effect names, shared with the settings window
 │   └── indicator.js         Top-panel menu
 └── schemas/                 GSettings keys (the only link between prefs.js and extension.js)
 scripts/

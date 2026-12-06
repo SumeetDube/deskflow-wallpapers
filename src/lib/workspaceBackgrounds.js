@@ -8,12 +8,17 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Workspace from 'resource:///org/gnome/shell/ui/workspace.js';
 import * as WorkspaceAnimation from 'resource:///org/gnome/shell/ui/workspaceAnimation.js';
 
+import {runTransition} from './transitions.js';
+
 const BACKGROUND_SCHEMA = 'org.gnome.desktop.background';
 
 // Stored on each BackgroundManager we take over: the Meta.Workspace it shows.
 const TARGET = Symbol('wallspace-target');
 // TARGET value meaning "whichever workspace is active".
 const ACTIVE = Symbol('wallspace-active');
+// Transition requested for a manager's next swap, and the one running now.
+const NEXT_TRANSITION = Symbol('wallspace-next-transition');
+const RUNNING = Symbol('wallspace-running-transition');
 
 /**
  * Gives every workspace its own native GNOME background.
@@ -30,8 +35,11 @@ const ACTIVE = Symbol('wallspace-active');
  * GNOME's own rounded corners, scaling and 1-second cross-fade, and images are
  * loaded asynchronously and shared through GNOME's texture cache.
  *
+ * Wallpaper changes play the transition chosen in settings (lib/transitions.js).
+ *
  * `resolver` is the extension. It must provide:
  *   getUriForWorkspace(metaWorkspace) -> string | null (null = system wallpaper)
+ *   getTransition() -> {effect, duration}
  */
 export class WorkspaceBackgrounds {
     constructor(resolver) {
@@ -81,6 +89,8 @@ export class WorkspaceBackgrounds {
 
         // Hand every background back to the system wallpaper.
         for (const manager of this._liveManagers()) {
+            manager[RUNNING]?.finish();
+            delete manager[NEXT_TRANSITION];
             this._dropPending(manager);
             manager.backgroundActor.content.background =
                 manager._backgroundSource.getBackground(manager._monitorIndex);
@@ -96,22 +106,26 @@ export class WorkspaceBackgrounds {
         this._BackgroundClass = null;
     }
 
-    /** Re-check every background. Changed ones cross-fade unless `animate` is false. */
+    /** Re-check every background. Changed ones play the transition unless `animate` is false. */
     refresh({animate = true} = {}) {
+        const transition = animate ? this._resolver.getTransition() : null;
         for (const manager of this._liveManagers())
-            this._apply(manager, animate);
+            this._apply(manager, transition);
     }
 
     /** Point everything that follows the active workspace at the new one. */
     onActiveWorkspaceChanged() {
+        let transition = null;
         for (const manager of this._liveManagers()) {
             if (this._targetOf(manager) !== ACTIVE)
                 continue;
             // While switching, a monitor's desktop is hidden behind the slide
             // animation (or the Overview), so swap it instantly: it's already
-            // right when it's revealed. Other monitors get a cross-fade.
+            // right when it's revealed. Other monitors get the transition.
             const hidden = this._isDesktop(manager) && monitorHasWorkspaces(manager._monitorIndex);
-            this._apply(manager, !hidden);
+            if (!hidden)
+                transition ??= this._resolver.getTransition();
+            this._apply(manager, hidden ? null : transition);
         }
     }
 
@@ -125,7 +139,8 @@ export class WorkspaceBackgrounds {
 
     // ---- Choosing and applying backgrounds ----
 
-    _apply(manager, animate) {
+    // `transition` is {effect, duration}, or null to switch instantly.
+    _apply(manager, transition) {
         if (!isLive(manager))
             return;
         const target = this._targetBackground(manager);
@@ -138,7 +153,7 @@ export class WorkspaceBackgrounds {
 
         if (!target.isLoaded) {
             // Never show a half-loaded image: wait for it, then try again.
-            this._whenLoaded(target, () => this._apply(manager, animate));
+            this._whenLoaded(target, () => this._apply(manager, transition));
             return;
         }
 
@@ -146,10 +161,13 @@ export class WorkspaceBackgrounds {
         if (manager.backgroundActor.content.background === target)
             return;
 
-        if (animate)
-            manager._updateBackgroundActor(); // GNOME's own 1 s cross-fade
-        else
+        if (transition) {
+            // GNOME creates the new actor and calls _swapBackgroundActor (patched below).
+            manager[NEXT_TRANSITION] = transition;
+            manager._updateBackgroundActor();
+        } else {
             manager.backgroundActor.content.background = target;
+        }
     }
 
     // The Background a manager should show, or null if it isn't ours to change.
@@ -201,7 +219,7 @@ export class WorkspaceBackgrounds {
             return;
         manager[TARGET] = workspace ?? ACTIVE;
         this._managers.add(manager);
-        this._apply(manager, false);
+        this._apply(manager, null);
     }
 
     _dropPending(manager) {
@@ -319,7 +337,7 @@ export class WorkspaceBackgrounds {
                     if (target.isLoaded)
                         actor.content.background = target;
                     else
-                        self._whenLoaded(target, () => self._apply(this, true));
+                        self._whenLoaded(target, () => self._apply(this, self._resolver.getTransition()));
                 }
             } catch (e) {
                 console.error('Wallspace: failed to set workspace background:', e);
@@ -327,13 +345,41 @@ export class WorkspaceBackgrounds {
             return actor;
         });
 
-        // Overview cards and slide groups add the new actor on top of the old
-        // one, which hides GNOME's fade-out. Put it underneath so they cross-fade.
+        // Swapping to a new background actor: play the chosen transition instead
+        // of GNOME's fixed 1-second cross-fade. Other managers (lock screen) are untouched.
         this._override(Background.BackgroundManager.prototype, '_swapBackgroundActor', original => function () {
-            if (self._managers.has(this) && this._newBackgroundActor)
-                this._container.set_child_below_sibling(this._newBackgroundActor, null);
-            original.call(this);
+            const transition = this[NEXT_TRANSITION];
+            delete this[NEXT_TRANSITION];
+            if (!self._managers.has(this) && !self._isDesktop(this)) {
+                original.call(this);
+                return;
+            }
+            self._swap(this, transition ?? self._resolver.getTransition());
         });
+    }
+
+    _swap(manager, {effect, duration}) {
+        manager[RUNNING]?.finish(); // jump an unfinished transition to its end
+
+        const oldActor = manager.backgroundActor;
+        const newActor = manager._newBackgroundActor;
+        manager.backgroundActor = newActor;
+        manager._newBackgroundActor = null;
+        manager.emit('changed');
+
+        if (Main.layoutManager.screenTransition.visible) {
+            oldActor.destroy();
+            return;
+        }
+
+        const run = runTransition(effect, oldActor, newActor, manager._container, duration);
+        if (run) {
+            manager[RUNNING] = run;
+            run.onDone = () => {
+                if (manager[RUNNING] === run)
+                    delete manager[RUNNING];
+            };
+        }
     }
 
     // Overview: each workspace card shows its own workspace's wallpaper.

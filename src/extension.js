@@ -3,6 +3,7 @@ import GLib from 'gi://GLib';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
+import {EFFECTS, RANDOM} from './lib/effects.js';
 import {WallpaperIndicator} from './lib/indicator.js';
 import {RandomWallpapers} from './lib/randomWallpapers.js';
 import {WorkspaceBackgrounds} from './lib/workspaceBackgrounds.js';
@@ -23,6 +24,7 @@ export default class WallspaceExtension extends Extension {
         this._settings = this.getSettings();
         this._shuffleTimerId = 0;
         this._indicator = null;
+        this._lastEffect = null;
 
         this._random = new RandomWallpapers(this._settings);
         // GNOME disables extensions on lock and re-enables them on unlock,
@@ -80,6 +82,20 @@ export default class WallspaceExtension extends Extension {
     /** Used by WorkspaceBackgrounds. */
     getUriForWorkspace(metaWorkspace) {
         return this.getUri(metaWorkspace.index());
+    }
+
+    /**
+     * Used by WorkspaceBackgrounds: how the next wallpaper change animates.
+     * "Random" picks a different effect from last time.
+     */
+    getTransition() {
+        let effect = this._settings.get_string('transition-effect');
+        if (effect === RANDOM) {
+            const choices = Object.keys(EFFECTS).filter(e => e !== this._lastEffect);
+            effect = choices[Math.floor(Math.random() * choices.length)];
+        }
+        this._lastEffect = effect;
+        return {effect, duration: this._settings.get_int('transition-duration')};
     }
 
     /** Give every workspace a new random wallpaper. */

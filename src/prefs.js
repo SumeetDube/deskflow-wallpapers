@@ -1,35 +1,144 @@
 import Adw from 'gi://Adw';
+import Gdk from 'gi://Gdk';
+import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
 import Gtk from 'gi://Gtk';
 
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
+
+import {EFFECTS, RANDOM} from './lib/effects.js';
 
 const IMAGE_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
 
 // Show a file URI as a plain path.
 const displayPath = uri => uri.replace('file://', '');
 
+const BANNER_CSS = `
+.wallspace-banner {
+    border-radius: 12px;
+    min-height: 180px;
+    background-image: linear-gradient(135deg, @accent_bg_color, #1e1e2e);
+}
+.wallspace-banner-shade {
+    background-image: linear-gradient(to top, alpha(black, 0.7), alpha(black, 0.15) 55%, transparent);
+}
+.wallspace-banner-title {
+    color: white;
+    font-size: 24pt;
+    font-weight: 800;
+}
+.wallspace-banner-subtitle {
+    color: alpha(white, 0.85);
+}
+`;
+
 /*
  * Settings window. It only reads and writes GSettings keys;
  * extension.js reacts to the changes.
  *
- * Sections, top to bottom:
- *   Random Wallpapers  -> _buildRandomGroup
- *   Workspaces         -> _buildWorkspacesGroup (one row per workspace)
- *   Advanced           -> _buildAdvancedGroup
+ * Pages (tabs at the top of the window):
+ *   Wallpapers   -> banner, _buildRandomGroup, _buildWorkspacesGroup
+ *   Transitions  -> _buildTransitionsGroup
+ *   Advanced     -> _buildAdvancedGroup
  */
 export default class WallspacePreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
         const settings = this.getSettings();
 
-        window.set_default_size(700, 600);
-        window.set_title('Wallspace Settings');
+        window.set_default_size(720, 760);
+        window.set_title('Wallspace');
+        this._loadCss(window);
 
-        const page = new Adw.PreferencesPage();
-        page.add(this._buildRandomGroup(settings));
-        page.add(this._buildWorkspacesGroup(settings, window));
-        page.add(this._buildAdvancedGroup(settings));
-        window.add(page);
+        const wallpapers = new Adw.PreferencesPage({
+            name: 'wallpapers',
+            title: 'Wallpapers',
+            icon_name: 'preferences-desktop-wallpaper-symbolic',
+        });
+        wallpapers.add(this._buildBanner(settings, window));
+        wallpapers.add(this._buildRandomGroup(settings));
+        wallpapers.add(this._buildWorkspacesGroup(settings, window));
+        window.add(wallpapers);
+
+        const transitions = new Adw.PreferencesPage({
+            name: 'transitions',
+            title: 'Transitions',
+            icon_name: 'media-playlist-shuffle-symbolic',
+        });
+        transitions.add(this._buildTransitionsGroup(settings, window));
+        window.add(transitions);
+
+        const advanced = new Adw.PreferencesPage({
+            name: 'advanced',
+            title: 'Advanced',
+            icon_name: 'emblem-system-symbolic',
+        });
+        advanced.add(this._buildAdvancedGroup(settings));
+        window.add(advanced);
+    }
+
+    _loadCss(window) {
+        const provider = new Gtk.CssProvider();
+        if (provider.load_from_string)
+            provider.load_from_string(BANNER_CSS);
+        else
+            provider.load_from_data(BANNER_CSS, -1);
+        const display = Gdk.Display.get_default();
+        Gtk.StyleContext.add_provider_for_display(display, provider,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+        window.connect('close-request', () => {
+            Gtk.StyleContext.remove_provider_for_display(display, provider);
+            return false;
+        });
+    }
+
+    // Header showing workspace 1's current wallpaper, updated on every shuffle.
+    _buildBanner(settings, window) {
+        const picture = new Gtk.Picture({
+            content_fit: Gtk.ContentFit.COVER,
+            can_shrink: true,
+            hexpand: true,
+        });
+        const shade = new Gtk.Box({css_classes: ['wallspace-banner-shade']});
+
+        const text = new Gtk.Box({
+            orientation: Gtk.Orientation.VERTICAL,
+            halign: Gtk.Align.START,
+            valign: Gtk.Align.END,
+            margin_start: 22,
+            margin_bottom: 18,
+        });
+        text.append(new Gtk.Label({label: 'Wallspace', xalign: 0, css_classes: ['wallspace-banner-title']}));
+        const subtitle = new Gtk.Label({xalign: 0, css_classes: ['wallspace-banner-subtitle']});
+        text.append(subtitle);
+
+        const overlay = new Gtk.Overlay({
+            child: picture,
+            overflow: Gtk.Overflow.HIDDEN,
+            css_classes: ['wallspace-banner'],
+        });
+        overlay.add_overlay(shade);
+        overlay.add_overlay(text);
+
+        const update = () => {
+            const uri = currentWallpaper(settings);
+            const name = uri ? Gio.File.new_for_uri(uri).get_basename() : null;
+            subtitle.label = name
+                ? `A different wallpaper for every workspace  ·  Workspace 1: ${name}`
+                : 'A different wallpaper for every workspace';
+            picture.paintable = uri ? loadPreview(uri) : null;
+        };
+        update();
+
+        const ids = ['random-map', 'wallpapers-map', 'random-enabled', 'default-wallpaper']
+            .map(key => settings.connect(`changed::${key}`, update));
+        window.connect('close-request', () => {
+            ids.forEach(id => settings.disconnect(id));
+            return false;
+        });
+
+        const group = new Adw.PreferencesGroup();
+        group.add(overlay);
+        return group;
     }
 
     _buildRandomGroup(settings) {
@@ -101,6 +210,61 @@ export default class WallspacePreferences extends ExtensionPreferences {
         return group;
     }
 
+    _buildTransitionsGroup(settings, window) {
+        const group = new Adw.PreferencesGroup({
+            title: 'Transitions',
+            description: 'How the wallpaper animates when it changes (shuffle, timer, new picks). ' +
+                'Switching workspaces keeps GNOME\'s slide.',
+        });
+
+        // Dropdown: every effect, then Random.
+        const ids = [...Object.keys(EFFECTS), RANDOM];
+        const labels = [...Object.values(EFFECTS), 'Random (different each time)'];
+        const effectRow = new Adw.ComboRow({
+            title: 'Effect',
+            model: Gtk.StringList.new(labels),
+        });
+        const syncFromSettings = () => {
+            const index = ids.indexOf(settings.get_string('transition-effect'));
+            effectRow.selected = Math.max(0, index);
+        };
+        syncFromSettings();
+        effectRow.connect('notify::selected', () => {
+            const id = ids[effectRow.selected];
+            if (id && id !== settings.get_string('transition-effect'))
+                settings.set_string('transition-effect', id);
+        });
+        const handlerId = settings.connect('changed::transition-effect', syncFromSettings);
+        window.connect('close-request', () => {
+            settings.disconnect(handlerId);
+            return false;
+        });
+        group.add(effectRow);
+
+        const durationRow = new Adw.SpinRow({
+            title: 'Duration (ms)',
+            adjustment: new Gtk.Adjustment({lower: 200, upper: 5000, step_increment: 100, page_increment: 500}),
+        });
+        settings.bind('transition-duration', durationRow, 'value', Gio.SettingsBindFlags.DEFAULT);
+        group.add(durationRow);
+
+        // Shuffle once to see the effect (needs random wallpapers on).
+        const previewRow = new Adw.ActionRow({
+            title: 'Preview',
+            subtitle: 'Shuffle the wallpapers now to see the effect',
+        });
+        const previewButton = this._iconButton('media-playback-start-symbolic', 'Preview', () => {
+            const n = settings.get_int('shuffle-trigger');
+            settings.set_int('shuffle-trigger', (n + 1) % 1000000);
+        });
+        previewRow.add_suffix(previewButton);
+        previewRow.set_activatable_widget(previewButton);
+        settings.bind('random-enabled', previewRow, 'sensitive', Gio.SettingsBindFlags.GET);
+        group.add(previewRow);
+
+        return group;
+    }
+
     _buildWorkspacesGroup(settings, window) {
         const group = new Adw.PreferencesGroup({
             title: 'Workspaces',
@@ -153,7 +317,7 @@ export default class WallspacePreferences extends ExtensionPreferences {
     }
 
     _buildAdvancedGroup(settings) {
-        const group = new Adw.PreferencesGroup({title: 'Advanced'});
+        const group = new Adw.PreferencesGroup({title: 'Top Panel'});
 
         const indicatorRow = new Adw.SwitchRow({
             title: 'Panel Indicator',
@@ -209,5 +373,39 @@ export default class WallspacePreferences extends ExtensionPreferences {
         } catch (e) {
             return {};
         }
+    }
+}
+
+// Wallpaper shown on workspace 1: same order as getUri() in extension.js,
+// ending with the system wallpaper.
+function currentWallpaper(settings) {
+    const first = key => {
+        try {
+            const value = JSON.parse(settings.get_string(key));
+            return (Array.isArray(value) ? value[0] : value?.[0]) || null;
+        } catch (e) {
+            return null;
+        }
+    };
+    const uri = (settings.get_boolean('random-enabled') && first('random-map')) ||
+        first('wallpapers-map') ||
+        settings.get_string('default-wallpaper');
+    if (uri)
+        return uri;
+
+    const background = new Gio.Settings({schema_id: 'org.gnome.desktop.background'});
+    const dark = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'})
+        .get_string('color-scheme') === 'prefer-dark';
+    return background.get_string(dark ? 'picture-uri-dark' : 'picture-uri') || null;
+}
+
+// A banner-sized copy of the image (wallpapers can be 6K; no need to load all of it).
+function loadPreview(uri) {
+    try {
+        const path = Gio.File.new_for_uri(uri).get_path();
+        const pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 1400, -1, true);
+        return Gdk.Texture.new_for_pixbuf(pixbuf);
+    } catch (e) {
+        return null; // missing or unsupported file: the gradient background shows instead
     }
 }

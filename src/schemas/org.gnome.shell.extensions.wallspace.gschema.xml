@@ -69,5 +69,30 @@
       <description>Incremented by the preferences window to request an immediate reshuffle.</description>
     </key>
 
+    <key name="transition-effect" type="s">
+      <choices>
+        <choice value="fade"/>
+        <choice value="dip"/>
+        <choice value="zoom"/>
+        <choice value="slide"/>
+        <choice value="wipe"/>
+        <choice value="blur"/>
+        <choice value="circle"/>
+        <choice value="square"/>
+        <choice value="diamond"/>
+        <choice value="random"/>
+      </choices>
+      <default>"fade"</default>
+      <summary>Transition Effect</summary>
+      <description>How a workspace's wallpaper animates when it changes: fade, dip (through black), zoom, slide, wipe, blur, circle/square/diamond (reveal from the top-left corner), or random.</description>
+    </key>
+
+    <key name="transition-duration" type="i">
+      <range min="200" max="5000"/>
+      <default>1000</default>
+      <summary>Transition Duration (ms)</summary>
+      <description>How long the wallpaper transition takes, in milliseconds.</description>
+    </key>
+
   </schema>
 </schemalist>
