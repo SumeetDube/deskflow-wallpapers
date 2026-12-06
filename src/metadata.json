@@ -1,0 +1,14 @@
+{
+  "uuid": "wallspace@sumeet",
+  "name": "Wallspace",
+  "description": "A different wallpaper for every workspace. Pick one per workspace, or let new workspaces get a random image from your wallpaper folder.",
+  "shell-version": [
+    "46",
+    "47",
+    "48",
+    "49",
+    "50",
+    "51"
+  ],
+  "settings-schema": "org.gnome.shell.extensions.wallspace"
+}

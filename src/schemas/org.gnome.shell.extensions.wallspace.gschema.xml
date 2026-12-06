@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.wallspace" path="/org/gnome/shell/extensions/wallspace/">
+    
+    <key name="workspace-count" type="i">
+      <default>1</default>
+      <summary>Detected Workspace Count</summary>
+      <description>The number of active workspaces currently detected by the extension.</description>
+    </key>
+    
+    <key name="wallpapers-map" type="s">
+      <default>"{}"</default>
+      <summary>Wallpapers Map</summary>
+      <description>A JSON string storing the wallpaper URI assigned to each workspace index.</description>
+    </key>
+
+    <key name="default-wallpaper" type="s">
+      <default>""</default>
+      <summary>Default Wallpaper</summary>
+      <description>Fallback wallpaper URI to use if no custom wallpaper is set for a workspace.</description>
+    </key>
+
+    <key name="show-indicator" type="b">
+      <default>true</default>
+      <summary>Show Panel Indicator</summary>
+      <description>Whether to show the quick settings indicator in the top panel.</description>
+    </key>
+
+
+    <key name="random-enabled" type="b">
+      <default>false</default>
+      <summary>Random Wallpapers</summary>
+      <description>Randomly pick a wallpaper from the wallpaper directory for each workspace.</description>
+    </key>
+
+    <key name="wallpaper-directory" type="s">
+      <default>""</default>
+      <summary>Wallpaper Directory</summary>
+      <description>Directory (path or URI) containing the images used for random selection.</description>
+    </key>
+
+    <key name="recursive-scan" type="b">
+      <default>false</default>
+      <summary>Scan Subdirectories</summary>
+      <description>Also pick images from subdirectories of the wallpaper directory.</description>
+    </key>
+
+    <key name="change-interval" type="i">
+      <default>0</default>
+      <summary>Change Interval (minutes)</summary>
+      <description>Reshuffle the wallpapers every N minutes. 0 disables timed changes.</description>
+    </key>
+
+    <key name="shuffle-on-unlock" type="b">
+      <default>false</default>
+      <summary>Shuffle On Unlock/Login</summary>
+      <description>Reshuffle the wallpapers whenever the session starts or the screen is unlocked.</description>
+    </key>
+
+    <key name="random-map" type="s">
+      <default>"{}"</default>
+      <summary>Random Wallpapers Map</summary>
+      <description>Internal: JSON map of the currently assigned random wallpaper per workspace index.</description>
+    </key>
+
+    <key name="shuffle-trigger" type="i">
+      <default>0</default>
+      <summary>Shuffle Trigger</summary>
+      <description>Incremented by the preferences window to request an immediate reshuffle.</description>
+    </key>
+
+  </schema>
+</schemalist>
