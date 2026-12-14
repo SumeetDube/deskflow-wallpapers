@@ -1,9 +1,8 @@
-import Gio from 'gi://Gio';
-
-const MAX_SCAN_DEPTH = 5;
+import {getExcluded, getFolders, scanImages} from './wallpaperFolders.js';
 
 /**
- * Keeps one random wallpaper per workspace, picked from the wallpaper directory.
+ * Keeps one random wallpaper per workspace, picked from the wallpaper folders
+ * (minus the images unticked on the Images tab).
  *
  * Wallpapers are tracked per Meta.Workspace object, not per index. With
  * dynamic workspaces this means:
@@ -15,13 +14,13 @@ export class RandomWallpapers {
     constructor(settings) {
         this._settings = settings;
         this._assigned = new Map(); // Meta.Workspace -> wallpaper URI
-        this._files = null;         // cached directory scan, null = not scanned yet
+        this._scanned = null;       // cached folder scan, null = not scanned yet
         this._load();
     }
 
     destroy() {
         this._assigned.clear();
-        this._files = null;
+        this._scanned = null;
         this._settings = null;
     }
 
@@ -83,18 +82,40 @@ export class RandomWallpapers {
     }
 
     /**
-     * Rescan the directory and give every workspace a new wallpaper.
-     * Returns false (and changes nothing) if the directory has no images.
+     * Rescan the folders and give every workspace a new wallpaper.
+     * Returns false (and changes nothing) if there are no usable images.
      */
     shuffle() {
         if (!this.enabled)
             return false;
-        this._files = null;
+        this._scanned = null;
         if (this._getFiles().length === 0)
             return false;
         this._assigned.clear();
         this.sync();
         return true;
+    }
+
+    /**
+     * Call after images are ticked or unticked on the Images tab. Only
+     * workspaces showing an image that is no longer allowed get a new one.
+     * Returns true if any workspace changed.
+     */
+    applyExclusions() {
+        if (!this.enabled)
+            return false;
+        const allowed = new Set(this._getFiles());
+        let changed = false;
+        for (const [workspace, uri] of this._assigned) {
+            if (!allowed.has(uri)) {
+                this._assigned.delete(workspace);
+                changed = true;
+            }
+        }
+        if (changed)
+            this.sync(); // refill with allowed images (none left: system wallpaper)
+        this._save();
+        return changed;
     }
 
     // Prefer an image no other workspace is using; repeat only when the
@@ -109,46 +130,14 @@ export class RandomWallpapers {
         return pool[Math.floor(Math.random() * pool.length)];
     }
 
+    // Images that may be picked: everything in the folders except unticked ones.
     _getFiles() {
-        if (this._files === null)
-            this._files = this._scanDirectory();
-        return this._files;
-    }
-
-    _scanDirectory() {
-        const dir = this._settings.get_string('wallpaper-directory');
-        if (!dir)
-            return [];
-        const recursive = this._settings.get_boolean('recursive-scan');
-        const files = [];
-
-        const walk = (folder, depth) => {
-            let children = null;
-            try {
-                children = folder.enumerate_children(
-                    'standard::name,standard::type,standard::content-type',
-                    Gio.FileQueryInfoFlags.NONE, null);
-                let info;
-                while ((info = children.next_file(null)) !== null) {
-                    const child = folder.get_child(info.get_name());
-                    if (info.get_file_type() === Gio.FileType.DIRECTORY) {
-                        if (recursive && depth < MAX_SCAN_DEPTH)
-                            walk(child, depth + 1);
-                    } else if ((info.get_content_type() ?? '').startsWith('image/')) {
-                        files.push(child.get_uri());
-                    }
-                }
-            } catch (e) {
-                console.error('Wallspace: failed to scan wallpaper directory:', e);
-            } finally {
-                try {
-                    children?.close(null);
-                } catch (e) { }
-            }
-        };
-
-        walk(Gio.File.new_for_commandline_arg(dir), 0);
-        return files;
+        if (this._scanned === null) {
+            this._scanned = scanImages(getFolders(this._settings),
+                this._settings.get_boolean('recursive-scan'));
+        }
+        const excluded = getExcluded(this._settings);
+        return this._scanned.filter(uri => !excluded.has(uri));
     }
 
     _workspaces() {

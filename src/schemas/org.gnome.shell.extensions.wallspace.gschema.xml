@@ -33,10 +33,22 @@
       <description>Randomly pick a wallpaper from the wallpaper directory for each workspace.</description>
     </key>
 
+    <key name="wallpaper-directories" type="as">
+      <default>[]</default>
+      <summary>Wallpaper Folders</summary>
+      <description>Folder URIs to pick random wallpapers from.</description>
+    </key>
+
+    <key name="excluded-wallpapers" type="as">
+      <default>[]</default>
+      <summary>Excluded Wallpapers</summary>
+      <description>Image URIs unticked on the Images tab; random mode never picks them.</description>
+    </key>
+
     <key name="wallpaper-directory" type="s">
       <default>""</default>
-      <summary>Wallpaper Directory</summary>
-      <description>Directory (path or URI) containing the images used for random selection.</description>
+      <summary>Wallpaper Directory (old)</summary>
+      <description>Replaced by wallpaper-directories. Used only until that list has been set; copied into it when the settings window opens.</description>
     </key>
 
     <key name="recursive-scan" type="b">

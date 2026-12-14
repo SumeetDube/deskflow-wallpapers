@@ -148,6 +148,11 @@ export default class WallspaceExtension extends Extension {
             'changed::default-wallpaper', () => this._refreshAllBackgrounds(),
             'changed::random-enabled', onRandomSettingsChanged,
             'changed::wallpaper-directory', onRandomSettingsChanged,
+            'changed::wallpaper-directories', onRandomSettingsChanged,
+            'changed::excluded-wallpapers', () => {
+                if (this._random.applyExclusions())
+                    this._refreshAllBackgrounds();
+            },
             'changed::recursive-scan', onRandomSettingsChanged,
             'changed::change-interval', () => this._restartShuffleTimer(),
             'changed::shuffle-trigger', () => this.shuffle(), // "Shuffle Now" in prefs

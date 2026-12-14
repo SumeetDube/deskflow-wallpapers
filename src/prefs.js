@@ -7,11 +7,17 @@ import Gtk from 'gi://Gtk';
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
 import {DESCRIPTIONS, EFFECTS, ORIGIN_EFFECTS, ORIGINS, RANDOM} from './lib/effects.js';
+import {loadThumbnail} from './lib/thumbnails.js';
+import {getExcluded, getFolders, scanImages} from './lib/wallpaperFolders.js';
 
 const IMAGE_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
 
-// Show a file URI as a plain path.
-const displayPath = uri => uri.replace('file://', '');
+// Show a file URI (or an old-style plain path) as a plain path.
+const displayPath = uri => Gio.File.new_for_commandline_arg(uri).get_path() ?? uri;
+
+const THUMB_WIDTH = 160;
+const THUMB_HEIGHT = 90;
+const THUMB_LOADS_AT_ONCE = 3;
 
 const BANNER_CSS = `
 .wallspace-banner {
@@ -27,6 +33,13 @@ const BANNER_CSS = `
     font-size: 24pt;
     font-weight: 800;
 }
+.wallspace-thumb {
+    border-radius: 8px;
+    background-color: alpha(currentColor, 0.08);
+}
+.wallspace-thumb-off picture {
+    opacity: 0.35;
+}
 .wallspace-banner-subtitle {
     color: alpha(white, 0.85);
 }
@@ -37,7 +50,8 @@ const BANNER_CSS = `
  * extension.js reacts to the changes.
  *
  * Pages (tabs at the top of the window):
- *   Wallpapers   -> banner, _buildRandomGroup, _buildWorkspacesGroup
+ *   Wallpapers   -> banner, _buildRandomGroup, _buildFoldersGroup, _buildWorkspacesGroup
+ *   Images       -> _buildImagesPage (tick which images random mode may use)
  *   Transitions  -> _buildTransitionsGroup (mode, origin, duration), _buildEffectsGroup
  *   Advanced     -> _buildAdvancedGroup
  */
@@ -48,6 +62,7 @@ export default class WallspacePreferences extends ExtensionPreferences {
         window.set_default_size(720, 760);
         window.set_title('Wallspace');
         this._loadCss(window);
+        migrateFolderSetting(settings);
 
         const wallpapers = new Adw.PreferencesPage({
             name: 'wallpapers',
@@ -56,6 +71,7 @@ export default class WallspacePreferences extends ExtensionPreferences {
         });
         wallpapers.add(this._buildBanner(settings, window));
         wallpapers.add(this._buildRandomGroup(settings));
+        wallpapers.add(this._buildFoldersGroup(settings, window));
         wallpapers.add(this._buildWorkspacesGroup(settings, window));
         window.add(wallpapers);
 
@@ -67,6 +83,8 @@ export default class WallspacePreferences extends ExtensionPreferences {
         transitions.add(this._buildTransitionsGroup(settings, window));
         transitions.add(this._buildEffectsGroup(settings, window));
         window.add(transitions);
+
+        window.add(this._buildImagesPage(settings, window));
 
         const advanced = new Adw.PreferencesPage({
             name: 'advanced',
@@ -145,7 +163,7 @@ export default class WallspacePreferences extends ExtensionPreferences {
     _buildRandomGroup(settings) {
         const group = new Adw.PreferencesGroup({
             title: 'Random Wallpapers',
-            description: 'Pick a random image from a directory for each workspace. ' +
+            description: 'Pick a random image from your wallpaper folders for each workspace. ' +
                 'New workspaces get a new image automatically. ' +
                 'Overrides the per-workspace choices below while enabled.',
         });
@@ -153,27 +171,6 @@ export default class WallspacePreferences extends ExtensionPreferences {
         const enableRow = new Adw.SwitchRow({title: 'Enable Random Wallpapers'});
         settings.bind('random-enabled', enableRow, 'active', Gio.SettingsBindFlags.DEFAULT);
         group.add(enableRow);
-
-        const dirLabel = () => {
-            const dir = settings.get_string('wallpaper-directory');
-            return dir ? displayPath(dir) : 'Not set';
-        };
-        const dirRow = new Adw.ActionRow({title: 'Wallpaper Directory', subtitle: dirLabel()});
-        dirRow.add_suffix(this._iconButton('folder-open-symbolic', 'Select Directory', () => {
-            const dialog = new Gtk.FileDialog({title: 'Select wallpaper directory'});
-            dialog.select_folder(dirRow.get_root(), null, (source, result) => {
-                try {
-                    const folder = source.select_folder_finish(result);
-                    if (folder) {
-                        settings.set_string('wallpaper-directory', folder.get_uri());
-                        dirRow.set_subtitle(dirLabel());
-                    }
-                } catch (e) {
-                    // Dialog cancelled.
-                }
-            });
-        }));
-        group.add(dirRow);
 
         const recursiveRow = new Adw.SwitchRow({title: 'Include Subdirectories'});
         settings.bind('recursive-scan', recursiveRow, 'active', Gio.SettingsBindFlags.DEFAULT);
@@ -205,10 +202,286 @@ export default class WallspacePreferences extends ExtensionPreferences {
         group.add(shuffleRow);
 
         // Grey out the options while random mode is off.
-        for (const row of [dirRow, recursiveRow, intervalRow, unlockRow, shuffleRow])
+        for (const row of [recursiveRow, intervalRow, unlockRow, shuffleRow])
             settings.bind('random-enabled', row, 'sensitive', Gio.SettingsBindFlags.GET);
 
         return group;
+    }
+
+    // List of folders random mode picks from, with Add and Remove.
+    _buildFoldersGroup(settings, window) {
+        const group = new Adw.PreferencesGroup({
+            title: 'Wallpaper Folders',
+            description: 'Random mode picks from all of these. Choose individual images on the Images tab.',
+        });
+        settings.bind('random-enabled', group, 'sensitive', Gio.SettingsBindFlags.GET);
+
+        const addButton = new Gtk.Button({
+            child: new Adw.ButtonContent({icon_name: 'list-add-symbolic', label: 'Add Folder…'}),
+            valign: Gtk.Align.CENTER,
+            css_classes: ['flat'],
+        });
+        addButton.connect('clicked', () => {
+            const dialog = new Gtk.FileDialog({title: 'Add wallpaper folders'});
+            const add = files => {
+                const folders = getFolders(settings);
+                for (const file of files) {
+                    if (!folders.includes(file.get_uri()))
+                        folders.push(file.get_uri());
+                }
+                settings.set_strv('wallpaper-directories', folders);
+            };
+            // GTK 4.10+ can pick several folders at once.
+            if (dialog.select_multiple_folders) {
+                dialog.select_multiple_folders(window, null, (source, result) => {
+                    try {
+                        const list = source.select_multiple_folders_finish(result);
+                        const files = [];
+                        for (let i = 0; i < list.get_n_items(); i++)
+                            files.push(list.get_item(i));
+                        add(files);
+                    } catch (e) {
+                        // Dialog cancelled.
+                    }
+                });
+            } else {
+                dialog.select_folder(window, null, (source, result) => {
+                    try {
+                        add([source.select_folder_finish(result)]);
+                    } catch (e) {
+                        // Dialog cancelled.
+                    }
+                });
+            }
+        });
+        group.set_header_suffix(addButton);
+
+        let rows = [];
+        const rebuild = () => {
+            rows.forEach(row => group.remove(row));
+            rows = [];
+            const folders = getFolders(settings);
+            if (folders.length === 0) {
+                rows.push(new Adw.ActionRow({
+                    title: 'No folders yet',
+                    subtitle: 'Use Add Folder… to choose where your wallpapers are',
+                }));
+            }
+            for (const uri of folders) {
+                const file = Gio.File.new_for_commandline_arg(uri);
+                const row = new Adw.ActionRow({
+                    title: file.get_basename() ?? uri,
+                    subtitle: displayPath(uri),
+                });
+                row.add_prefix(new Gtk.Image({icon_name: 'folder-symbolic'}));
+                row.add_suffix(this._iconButton('user-trash-symbolic', 'Remove Folder', () => {
+                    settings.set_strv('wallpaper-directories',
+                        getFolders(settings).filter(other => other !== uri));
+                }));
+                rows.push(row);
+            }
+            rows.forEach(row => group.add(row));
+        };
+        rebuild();
+
+        const handler = settings.connect('changed::wallpaper-directories', rebuild);
+        window.connect('close-request', () => {
+            settings.disconnect(handler);
+            return false;
+        });
+        return group;
+    }
+
+    // Images tab: every image in the folders as a thumbnail with a check box.
+    // Unticked images are saved in 'excluded-wallpapers'; new images are
+    // ticked automatically because only exclusions are stored.
+    _buildImagesPage(settings, window) {
+        const page = new Adw.PreferencesPage({
+            name: 'images',
+            title: 'Images',
+            icon_name: 'image-x-generic-symbolic',
+        });
+
+        // Summary: count, Select All / None, Rescan.
+        const summary = new Adw.PreferencesGroup({
+            title: 'Images for Random Wallpapers',
+            description: 'Untick images you don\'t want on your workspaces. ' +
+                'Click a thumbnail to toggle it. New images in your folders are ticked automatically.',
+        });
+        const header = new Gtk.Box({spacing: 6, valign: Gtk.Align.CENTER});
+        const noneButton = new Gtk.Button({label: 'Select None', css_classes: ['flat']});
+        const allButton = new Gtk.Button({label: 'Select All', css_classes: ['flat']});
+        header.append(noneButton);
+        header.append(allButton);
+        summary.set_header_suffix(header);
+        const countRow = new Adw.ActionRow({title: 'Images in use'});
+        summary.add(countRow);
+        page.add(summary);
+
+        let cards = [];           // {uri, check, card, picture}
+        let folderGroups = [];
+        let cancellable = null;
+        let syncing = false;
+
+        // Write the unticked images, keeping exclusions for images that are
+        // not in the current scan (e.g. a folder that is offline right now).
+        const save = () => {
+            const shown = new Set(cards.map(c => c.uri));
+            const excluded = [...getExcluded(settings)].filter(uri => !shown.has(uri));
+            for (const {uri, check} of cards) {
+                if (!check.active)
+                    excluded.push(uri);
+            }
+            settings.set_strv('excluded-wallpapers', excluded);
+        };
+
+        const updateCount = () => {
+            const on = cards.filter(c => c.check.active).length;
+            countRow.subtitle = cards.length === 0
+                ? 'No images found. Add a folder on the Wallpapers tab.'
+                : `${on} of ${cards.length} ticked` +
+                  (on === 0 ? '. With none ticked, workspaces use the normal wallpaper.' : '');
+            for (const c of cards) {
+                if (c.check.active)
+                    c.card.remove_css_class('wallspace-thumb-off');
+                else
+                    c.card.add_css_class('wallspace-thumb-off');
+            }
+        };
+
+        const setAll = (list, active) => {
+            syncing = true;
+            list.forEach(c => (c.check.active = active));
+            syncing = false;
+            save();
+            updateCount();
+        };
+        allButton.connect('clicked', () => setAll(cards, true));
+        noneButton.connect('clicked', () => setAll(cards, false));
+
+        const makeCard = uri => {
+            const picture = new Gtk.Picture({
+                content_fit: Gtk.ContentFit.COVER,
+                width_request: THUMB_WIDTH,
+                height_request: THUMB_HEIGHT,
+            });
+            const check = new Gtk.CheckButton({
+                halign: Gtk.Align.END,
+                valign: Gtk.Align.START,
+                margin_top: 4,
+                margin_end: 4,
+            });
+            const card = new Gtk.Overlay({
+                child: picture,
+                overflow: Gtk.Overflow.HIDDEN,
+                css_classes: ['wallspace-thumb'],
+                tooltip_text: Gio.File.new_for_uri(uri).get_basename(),
+            });
+            card.add_overlay(check);
+            check.connect('toggled', () => {
+                if (syncing)
+                    return;
+                save();
+                updateCount();
+            });
+            return {uri, check, card, picture};
+        };
+
+        // Load thumbnails a few at a time, in display order.
+        const loadThumbnails = (list, token) => {
+            const queue = [...list];
+            const next = async () => {
+                const item = queue.shift();
+                if (!item || token.is_cancelled())
+                    return;
+                const texture = await loadThumbnail(item.uri, THUMB_WIDTH, THUMB_HEIGHT, token);
+                if (token.is_cancelled())
+                    return;
+                if (texture)
+                    item.picture.paintable = texture;
+                else
+                    item.card.tooltip_text += ' (no preview)';
+                next();
+            };
+            for (let i = 0; i < THUMB_LOADS_AT_ONCE; i++)
+                next();
+        };
+
+        const rebuild = () => {
+            cancellable?.cancel();
+            cancellable = new Gio.Cancellable();
+            folderGroups.forEach(group => page.remove(group));
+            folderGroups = [];
+
+            const images = scanImages(getFolders(settings), settings.get_boolean('recursive-scan'));
+            const excluded = getExcluded(settings);
+            cards = images.map(makeCard);
+
+            // One group per folder the images are in (the scan is sorted by path).
+            const byFolder = new Map();
+            for (const c of cards) {
+                const parent = Gio.File.new_for_uri(c.uri).get_parent();
+                const key = parent.get_uri();
+                if (!byFolder.has(key))
+                    byFolder.set(key, {parent, cards: []});
+                byFolder.get(key).cards.push(c);
+            }
+
+            syncing = true;
+            for (const {parent, cards: folderCards} of byFolder.values()) {
+                const group = new Adw.PreferencesGroup({
+                    title: parent.get_basename(),
+                    description: `${parent.get_path()}  ·  ${folderCards.length} images`,
+                });
+                const buttons = new Gtk.Box({spacing: 6, valign: Gtk.Align.CENTER});
+                const none = new Gtk.Button({label: 'None', css_classes: ['flat']});
+                const all = new Gtk.Button({label: 'All', css_classes: ['flat']});
+                none.connect('clicked', () => setAll(folderCards, false));
+                all.connect('clicked', () => setAll(folderCards, true));
+                buttons.append(none);
+                buttons.append(all);
+                group.set_header_suffix(buttons);
+
+                const grid = new Gtk.FlowBox({
+                    selection_mode: Gtk.SelectionMode.NONE,
+                    homogeneous: true,
+                    min_children_per_line: 2,
+                    max_children_per_line: 8,
+                    column_spacing: 8,
+                    row_spacing: 8,
+                });
+                for (const c of folderCards) {
+                    c.check.active = !excluded.has(c.uri);
+                    grid.append(c.card);
+                }
+                // Clicking a thumbnail toggles it.
+                grid.connect('child-activated', (box, child) => {
+                    const c = folderCards.find(f => f.card === child.get_child());
+                    if (c)
+                        c.check.active = !c.check.active;
+                });
+                group.add(grid);
+                page.add(group);
+                folderGroups.push(group);
+            }
+            syncing = false;
+            updateCount();
+            loadThumbnails(cards, cancellable);
+        };
+
+        countRow.add_suffix(this._iconButton('view-refresh-symbolic', 'Rescan Folders', rebuild));
+        rebuild();
+
+        // Follow changes made elsewhere (folders added, Include Subdirectories).
+        const handlers = ['wallpaper-directories', 'recursive-scan']
+            .map(key => settings.connect(`changed::${key}`, rebuild));
+        settings.bind('random-enabled', page, 'sensitive', Gio.SettingsBindFlags.GET);
+        window.connect('close-request', () => {
+            cancellable?.cancel();
+            handlers.forEach(id => settings.disconnect(id));
+            return false;
+        });
+        return page;
     }
 
     // Mode (one effect / random mix), where reveals start, and duration.
@@ -531,4 +804,15 @@ function loadPreview(uri) {
 function usedRandomEffects(settings) {
     const ticked = settings.get_strv('random-effects').filter(id => id in EFFECTS);
     return ticked.length ? ticked : Object.keys(EFFECTS);
+}
+
+// Older versions stored one folder in 'wallpaper-directory'; copy it into the
+// list. The old key is kept so the extension keeps working until the user logs
+// out and the new version loads (getFolders ignores it once the list is set).
+function migrateFolderSetting(settings) {
+    const legacy = settings.get_string('wallpaper-directory');
+    if (!legacy || settings.get_user_value('wallpaper-directories') !== null)
+        return;
+    const uri = Gio.File.new_for_commandline_arg(legacy).get_uri();
+    settings.set_strv('wallpaper-directories', [uri]);
 }

@@ -2,8 +2,8 @@
 
 A GNOME Shell extension that gives every workspace its own wallpaper.
 
-Pick a wallpaper for each workspace, or point Wallspace at a folder and let it
-give every workspace a random image. It works with dynamic workspaces: when a new
+Pick a wallpaper for each workspace, or point Wallspace at one or more folders
+and let it give every workspace a random image. It works with dynamic workspaces: when a new
 workspace appears, it gets a fresh image from the folder.
 
 ## Supported versions
@@ -20,7 +20,9 @@ GNOME 45 and older are not supported. They use a different extension format.
 - **A wallpaper per workspace.** It shows on the desktop, on the Overview
   workspace cards, and during the workspace-switch slide. Each workspace slides in
   with its own image.
-- **Random wallpapers from a folder.** You can include subfolders. New workspaces get
+- **Random wallpapers from your folders.** Add as many folders as you like, and
+  include their subfolders if you want. On the Images tab, untick any image
+  you don't want used. New workspaces get
   an image that isn't already in use. When workspaces are removed or reordered,
   the rest keep their images.
 - **Shuffle** when you want, on a timer, or on every login and unlock.
@@ -84,9 +86,17 @@ Open the settings from the panel menu ("Wallpaper Settings…"), the Extensions
 app, or with `gnome-extensions prefs wallspace@sumeet`. The window has three tabs:
 
 - **Wallpapers.** A banner shows the current wallpaper. Below it:
-  - Random wallpapers: on/off, the folder, whether to include subfolders, the
-    shuffle timer, shuffle on unlock, and Shuffle Now.
+  - Random wallpapers: on/off, include subfolders, the shuffle timer, shuffle
+    on unlock, and Shuffle Now.
+  - Wallpaper Folders: the folders random mode picks from (Add Folder… or
+    remove).
   - A wallpaper for each workspace.
+- **Images.** Every image in your folders as a thumbnail, grouped by folder.
+  Click a thumbnail, or its checkbox, to tick or untick it. Use All and None
+  for a folder, or Select All and Select None for everything. Random mode only
+  uses ticked images. New images you add to a folder are ticked automatically.
+  Rescan picks up new files. Thumbnails are shared with Files through the
+  standard thumbnail cache.
 - **Transitions.** Choose the mode: **One Effect** (always the same) or
   **Random Mix** (a different one each time). Below that are where the reveals
   start, the duration, and one list of all effects. In One Effect mode you pick
@@ -113,7 +123,9 @@ between the settings window and the extension.
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `random-enabled` | b | `false` | Use random wallpapers from a folder |
-| `wallpaper-directory` | s | `""` | Folder URI for random wallpapers |
+| `wallpaper-directories` | as | `[]` | Folder URIs for random wallpapers |
+| `excluded-wallpapers` | as | `[]` | Image URIs unticked on the Images tab |
+| `wallpaper-directory` | s | `""` | Old single folder. Used only until the folder list has been set; copied into it when Settings opens |
 | `recursive-scan` | b | `false` | Include subfolders (up to 5 levels deep) |
 | `change-interval` | i | `0` | Shuffle every N minutes; 0 means never |
 | `shuffle-on-unlock` | b | `false` | Shuffle at login and unlock |
@@ -142,12 +154,14 @@ gsettings --schemadir ~/.local/share/gnome-shell/extensions/wallspace@sumeet/sch
 src/                         Everything that ships in the extension
 ├── metadata.json            Name, UUID, supported GNOME versions
 ├── extension.js             Entry point: lifecycle, events, which wallpaper goes where
-├── prefs.js                 Settings window (Wallpapers, Transitions, Advanced tabs)
+├── prefs.js                 Settings window (Wallpapers, Transitions, Images, Advanced tabs)
 ├── lib/
 │   ├── workspaceBackgrounds.js  Draws each workspace's wallpaper: desktop, Overview cards, switch animation
 │   ├── transitions.js       Transition effects, including the mask shader for the shape effects
 │   ├── effects.js           Effect names, shared with the settings window
 │   ├── randomWallpapers.js  Picks and remembers a random wallpaper for each workspace
+│   ├── wallpaperFolders.js  Folder list, unticked images, and folder scanning (shared with prefs.js)
+│   ├── thumbnails.js        Thumbnails for the Images tab (prefs.js only)
 │   └── indicator.js         Top-panel menu
 └── schemas/                 GSettings keys
 scripts/
